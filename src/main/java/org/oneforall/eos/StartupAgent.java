@@ -61,8 +61,8 @@ public final class StartupAgent {
                                          ProtectionDomain domain, byte[] bytes) {
             if (RealmsGuard.requiresGameCheck(name)) {
                 try {
+                    if (RealmsGuard.TARGET.equals(name)) return RealmsGuard.applyVerified(loader, bytes);
                     RealmsGuard.verifyGame(loader);
-                    if (RealmsGuard.TARGET.equals(name)) return RealmsGuard.applyVerified(bytes);
                 } catch (Exception | LinkageError incompatible) {
                     System.err.println("OneForAll could not verify Minecraft's Realms guard.");
                     // A transformer exception alone leaves the original class active.

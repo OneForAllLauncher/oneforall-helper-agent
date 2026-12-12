@@ -36,9 +36,30 @@ final class RealmsGuard {
         }
     }
 
-    static byte[] applyVerified(byte[] original) throws Exception {
-        verifyBytes(original);
-        return apply(original);
+    static byte[] applyVerified(ClassLoader loader, byte[] loaded) throws Exception {
+        verifyGame(loader);
+        // Fabric can rewrite the loaded class. Verify the original game resource
+        // and require both audited request entry points in the bytes being patched.
+        if (!TARGET.equals(new ClassReader(loaded).getClassName())) {
+            throw new IOException("Unexpected Minecraft Realms class");
+        }
+        ClassReader reader = new ClassReader(loaded);
+        reader.accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override public MethodVisitor visitMethod(int access, String name, String descriptor,
+                                                       String signature, String[] exceptions) {
+                if ("execute".equals(name) && EXECUTE.contains(descriptor)) return null;
+                return new MethodVisitor(Opcodes.ASM9) {
+                    @Override public void visitMethodInsn(int opcode, String owner, String method,
+                                                          String type, boolean isInterface) {
+                        if (owner.equals(CLIENT + "Request")
+                                && Set.of("cookie", "responseCode", "text").contains(method)) {
+                            throw new IllegalArgumentException("Realms has an unguarded request path");
+                        }
+                    }
+                };
+            }
+        }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return apply(loaded);
     }
 
     static byte[] apply(byte[] original) {

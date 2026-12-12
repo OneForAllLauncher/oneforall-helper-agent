@@ -66,7 +66,13 @@ public final class AgentContractTest {
             }
             var called = new java.util.ArrayList<String>();
             int[] throwsLocal = {0};
-            new ClassReader(RealmsGuard.apply(original)).accept(new ClassVisitor(Opcodes.ASM9) {
+            var loaded = new org.objectweb.asm.ClassWriter(0);
+            new ClassReader(original).accept(new ClassVisitor(Opcodes.ASM9, loaded) {
+                @Override public void visitSource(String source, String debug) {
+                    super.visitSource("FabricTransformed.java", debug);
+                }
+            }, 0);
+            new ClassReader(RealmsGuard.applyVerified(loader, loaded.toByteArray())).accept(new ClassVisitor(Opcodes.ASM9) {
                 @Override public MethodVisitor visitMethod(int flags, String name, String desc, String sig, String[] exceptions) {
                     if (!name.equals("execute")) return null;
                     return new MethodVisitor(Opcodes.ASM9) {
