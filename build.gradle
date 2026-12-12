@@ -1,0 +1,73 @@
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '9.6.1'
+}
+
+group = 'org.oneforall'
+version = '0.3.0-beta.1'
+repositories { mavenCentral() }
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
+
+dependencies {
+    implementation 'org.ow2.asm:asm:9.10.1'
+}
+
+def guardOnly = providers.gradleProperty('guardOnly').isPresent()
+def clientResource = layout.buildDirectory.dir("public-client/${guardOnly ? 'guard' : 'full'}")
+def generatePublicClient = tasks.register('generatePublicClient') {
+    outputs.dir(clientResource)
+    outputs.upToDateWhen { false }
+    doLast {
+        def values = new Properties()
+        values.setProperty('apiUrl', providers.environmentVariable('ONEFORALL_PUBLIC_PLUS_URL')
+                .getOrElse('https://polycracked.taile52cd.ts.net'))
+        def names = [
+            productId: 'ONEFORALL_PUBLIC_EOS_PRODUCT_ID',
+            sandboxId: 'ONEFORALL_PUBLIC_EOS_SANDBOX_ID',
+            deploymentId: 'ONEFORALL_PUBLIC_EOS_DEPLOYMENT_ID',
+            clientId: 'ONEFORALL_PUBLIC_EOS_CLIENT_ID',
+            clientSecret: 'ONEFORALL_PUBLIC_EOS_CLIENT_SECRET',
+        ]
+        if (!guardOnly && names.values().any { providers.environmentVariable(it).isPresent() }) {
+            names.each { key, variable ->
+                def value = providers.environmentVariable(variable).getOrElse('')
+                if (value.isBlank() || value.chars().anyMatch { Character.isISOControl(it) }) {
+                    throw new GradleException("Missing or invalid public game-client setting " + variable)
+                }
+                if (key in ['productId', 'sandboxId', 'deploymentId'] && !(value ==~ /[a-fA-F0-9]{32}/)) {
+                    throw new GradleException("Expected a 32-digit EOS identifier in " + variable)
+                }
+                values.setProperty(key, value)
+            }
+        } else if (!guardOnly && providers.gradleProperty('releaseClient').isPresent()) {
+            throw new GradleException('Release build requires the scoped public EOS game-client settings')
+        }
+        def resource = clientResource.get().file('oneforall-eos-public-client.properties').asFile
+        resource.parentFile.mkdirs()
+        resource.withOutputStream { values.store(it, null) }
+    }
+}
+tasks.named('jar') { enabled = false }
+tasks.named('shadowJar') {
+    archiveClassifier = guardOnly ? 'guard' : ''
+    dependsOn generatePublicClient
+    from clientResource
+    relocate 'org.objectweb.asm', 'org.oneforall.eos.internal.asm'
+    exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'module-info.class', 'META-INF/versions/**/module-info.class'
+    manifest { attributes 'Premain-Class': 'org.oneforall.eos.StartupAgent' }
+}
+tasks.named('assemble') { dependsOn tasks.named('shadowJar') }
+
+tasks.register('agentTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.oneforall.eos.AgentContractTest'
+    if (providers.gradleProperty('polyplus').present) {
+        args providers.gradleProperty('polyplus').get()
+        if (providers.gradleProperty('minecraftClient').present) args providers.gradleProperty('minecraftClient').get()
+    }
+}
+tasks.named('test') {
+    dependsOn tasks.named('agentTest')
+    failOnNoDiscoveredTests = false // The standalone contract test runs with JavaExec.
+}
