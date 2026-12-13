@@ -5,11 +5,11 @@ A Java startup agent for using PolyPlus with the OneForAll backend and its Epic 
 ## Freesm setup
 
 1. Select a OneForAll Drasl account using Freesm’s custom authentication support.
-2. Use Minecraft 26.4, Java 25, Fabric, and an up-to-date PolyPlus bundle. Download the signed agent from this repository’s prereleases and save it outside the instance’s mods directory.
+2. Use a game version and loader listed in the [compatibility matrix](compatibility.json), with its listed Java version or newer and a matching PolyPlus build. Download a signed agent that lists your version in its release manifest and save it outside the instance’s mods directory.
 3. Add these two per-instance Java arguments. Replace the JAR path and quote it if it contains spaces.
 
 ```text
--javaagent:/absolute/path/oneforall-eos-agent-0.3.0-beta.1.jar
+-javaagent:/absolute/path/oneforall-eos-agent.jar
 -Dpolyplus.apiUrl=https://polycracked.taile52cd.ts.net
 ```
 
@@ -17,9 +17,11 @@ The Realms session guard is verified separately from the EOS integration. When t
 
 Append `=guard` to the agent argument for an explicit guard-only launch. Return to standard services by selecting the corresponding account and removing the two Java arguments.
 
+The Fabric 1.21 series uses Java 21 and the audited intermediary Realms classes from Fabric Loader 0.20.1. Fabric 26.x and Ornithe 1.8.9 use Java 25. An unverified Realms implementation blocks a Drasl-authenticated launch.
+
 ## Building
 
-Use JDK 25 and the Gradle wrapper. `./gradlew build -PguardOnly` builds the fallback artifact and runs the synthetic contract tests. Use `-Ppolyplus=/path/to/polyplus.jar -PminecraftClient=/path/to/client.jar` to check the matching released files.
+Use JDK 25 and the Gradle wrapper. `./gradlew build -PguardOnly` builds a credential-free artifact and runs the synthetic contract tests. The published agent supports both modes. Use `-Ppolyplus=/path/to/polyplus.jar -PminecraftClient=/path/to/client.jar` to check one pair of released files. To check a matrix, run `./gradlew agentTest -PcompatibilityInputs=/path/to/matrix` with one directory per Minecraft version. Supply `polyplus.jar` and the applicable `runtime.jar` (Fabric 1.21 intermediary), `realms.jar` (Ornithe), or `client.jar` (26.x).
 
 To build for your own deployment, supply the following build environment values and run `./gradlew shadowJar -PreleaseClient`:
 
@@ -37,7 +39,22 @@ The SDK calls its game client value a client secret. These settings are embedded
 Obtain the publisher's Minisign public key through a trusted channel. Save it as `publisher.pub` alongside the release manifest, its detached signature and the versioned agent JAR.
 
 ```sh
-python3 scripts/verify-release.py publisher.pub agent-release.json oneforall-eos-agent-0.3.0-beta.1.jar
+python3 scripts/verify-release.py publisher.pub agent-release.json /path/to/the/versioned-agent.jar
 ```
 
 The verifier checks the signed manifest and compares the exact file name, size, SHA-256 and SHA-512. The launcher can pin the same verification key.
+
+For GitHub-built prereleases, also verify the JAR’s build provenance. Substitute the release tag and JAR filename:
+
+```sh
+gh attestation verify oneforall-eos-agent-0.3.0-beta.2.jar \
+  --repo liwwyy/oneforall-eos-agent \
+  --signer-workflow liwwyy/oneforall-eos-agent/.github/workflows/prerelease.yml \
+  --source-ref refs/tags/v0.3.0-beta.2 --deny-self-hosted-runners
+```
+
+## Maintainer release
+
+Create a new beta tag from reviewed source, then dispatch `prerelease.yml` on that tag. The workflow builds an attested candidate after checking the published Fabric and Ornithe reference pairs. Configure the five distribution-scoped EOS build values listed above as GitHub Actions secrets. The workflow uses the default OneForAll API URL.
+
+Download the `eos-agent-candidate` artifact. Verify the attestation against the tag and commit before offline signing of the exact `agent-release.json`. Verify the detached signature and artifact digests, then attach that JAR, the manifest, and `agent-release.json.minisig` to the beta tag as a GitHub prerelease. Keep the signing key local.

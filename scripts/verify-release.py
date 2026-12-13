@@ -14,7 +14,7 @@ args = parser.parse_args()
 subprocess.run(["minisign", "-Vm", str(args.manifest), "-x", str(args.manifest) + ".minisig",
                 "-p", str(args.public_key), "-q"], check=True)
 manifest = json.loads(args.manifest.read_bytes())
-if manifest["schemaVersion"] != 2 or manifest.get("realmsGuard") is not True:
+if manifest["schemaVersion"] not in (2, 3) or manifest.get("realmsGuard") is not True:
     parser.error("unsupported manifest")
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", manifest["version"]):
     parser.error("invalid release version")

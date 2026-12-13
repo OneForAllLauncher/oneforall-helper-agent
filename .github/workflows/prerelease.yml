@@ -1,0 +1,58 @@
+name: Build EOS agent prerelease
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify release tag
+        shell: bash
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+            exit 1
+          fi
+          grep -Fx "version = '${GITHUB_REF_NAME#v}'" build.gradle
+      - name: Verify Fabric and Ornithe agent contracts
+        run: |
+          python3 scripts/prepare-release-check.py
+          ./gradlew --no-daemon agentTest -PcompatibilityInputs=build/release-check
+      - name: Build exact release artifact
+        env:
+          ONEFORALL_PUBLIC_EOS_PRODUCT_ID: ${{ secrets.ONEFORALL_PUBLIC_EOS_PRODUCT_ID }}
+          ONEFORALL_PUBLIC_EOS_SANDBOX_ID: ${{ secrets.ONEFORALL_PUBLIC_EOS_SANDBOX_ID }}
+          ONEFORALL_PUBLIC_EOS_DEPLOYMENT_ID: ${{ secrets.ONEFORALL_PUBLIC_EOS_DEPLOYMENT_ID }}
+          ONEFORALL_PUBLIC_EOS_CLIENT_ID: ${{ secrets.ONEFORALL_PUBLIC_EOS_CLIENT_ID }}
+          ONEFORALL_PUBLIC_EOS_CLIENT_SECRET: ${{ secrets.ONEFORALL_PUBLIC_EOS_CLIENT_SECRET }}
+        run: |
+          ./gradlew --no-daemon shadowJar -PreleaseClient
+          mkdir -p build/candidate
+          jar="oneforall-eos-agent-${GITHUB_REF_NAME#v}.jar"
+          cp "build/libs/$jar" "build/candidate/$jar"
+          python3 scripts/release-manifest.py "build/candidate/$jar" build/candidate/agent-release.json
+      - uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26 # v4.1.0
+        with:
+          subject-path: build/candidate/*.jar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eos-agent-candidate
+          path: build/candidate/*
+          if-no-files-found: error
+          retention-days: 14

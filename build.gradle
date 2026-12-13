@@ -4,9 +4,10 @@ plugins {
 }
 
 group = 'org.oneforall'
-version = '0.3.0-beta.1'
+version = '0.3.0-beta.2'
 repositories { mavenCentral() }
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
+tasks.named('compileJava') { options.release = 21 }
 
 dependencies {
     implementation 'org.ow2.asm:asm:9.10.1'
@@ -48,6 +49,31 @@ def generatePublicClient = tasks.register('generatePublicClient') {
     }
 }
 tasks.named('jar') { enabled = false }
+tasks.named('processResources') {
+    from('compatibility.json')
+}
+def guardProfiles = layout.buildDirectory.dir('realms-profiles')
+def generateGuardProfiles = tasks.register('generateGuardProfiles') {
+    inputs.file('compatibility.json')
+    outputs.dir(guardProfiles)
+    doLast {
+        def rows = new groovy.json.JsonSlurper().parse(file('compatibility.json'))
+        def profiles = guardProfiles.get().file('oneforall-realms-profiles.txt').asFile
+        profiles.parentFile.mkdirs()
+        profiles.text = rows.collectMany { row ->
+            if (row.realmsLegacyException) {
+                return [row.realmsSha256, row.realmsRuntimeSha256]
+                    .findAll().collect { "${it}=LEGACY" }
+            }
+            if (row.realmsRuntimeSha256) return ["${row.realmsRuntimeSha256}=INTERMEDIARY"]
+            ["${row.realmsSha256}=${row.realmsExecuteWithUpload ? 'UPLOAD' : 'MODERN'}"]
+        }.unique().join('\n') + '\n'
+    }
+}
+tasks.named('processResources') {
+    dependsOn generateGuardProfiles
+    from guardProfiles
+}
 tasks.named('shadowJar') {
     archiveClassifier = guardOnly ? 'guard' : ''
     dependsOn generatePublicClient
@@ -62,7 +88,11 @@ tasks.register('agentTest', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'org.oneforall.eos.AgentContractTest'
-    if (providers.gradleProperty('polyplus').present) {
+    if (providers.gradleProperty('realmsInputs').present) {
+        args '--realms-matrix', providers.gradleProperty('realmsInputs').get()
+    } else if (providers.gradleProperty('compatibilityInputs').present) {
+        args '--matrix', providers.gradleProperty('compatibilityInputs').get()
+    } else if (providers.gradleProperty('polyplus').present) {
         args providers.gradleProperty('polyplus').get()
         if (providers.gradleProperty('minecraftClient').present) args providers.gradleProperty('minecraftClient').get()
     }

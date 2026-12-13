@@ -16,11 +16,30 @@ public final class AgentContractTest {
         try {
             testConfig(instance);
             SdkGuardTest.verify();
-            if (args.length >= 1) testReleasedBridge(Path.of(args[0]));
-            if (args.length == 2) testRealms(Path.of(args[1]));
+            if (args.length == 2 && (args[0].equals("--matrix") || args[0].equals("--realms-matrix"))) {
+                testMatrix(Path.of(args[1]), args[0].equals("--matrix"));
+            } else {
+                if (args.length >= 1) testReleasedBridge(Path.of(args[0]));
+                if (args.length == 2) testRealms(Path.of(args[1]));
+            }
         } finally {
             try (var paths = Files.walk(instance)) {
                 for (Path file : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(file);
+            }
+        }
+    }
+
+    private static void testMatrix(Path root, boolean checkBridge) throws Exception {
+        try (var versions = Files.list(root)) {
+            for (Path folder : versions.filter(Files::isDirectory)
+                    .filter(path -> path.getFileName().toString().matches("[0-9]+\\.[0-9]+(\\.[0-9]+)?"))
+                    .sorted().toList()) {
+                Path runtime = folder.resolve("runtime.jar");
+                Path realms = folder.resolve("realms.jar");
+                testRealms(Files.isRegularFile(runtime) ? runtime : Files.isRegularFile(realms) ? realms : folder.resolve("client.jar"));
+                if (checkBridge) testReleasedBridge(folder.resolve("polyplus.jar"));
+                System.out.println("Verified " + (checkBridge ? "agent contract" : "Realms guard")
+                        + " for " + folder.getFileName());
             }
         }
     }
@@ -59,9 +78,10 @@ public final class AgentContractTest {
 
     private static void testRealms(Path minecraft) throws Exception {
         try (var loader = new java.net.URLClassLoader(new java.net.URL[]{minecraft.toUri().toURL()}, null)) {
-            RealmsGuard.verifyGame(loader);
+            var profile = RealmsGuard.verifyGame(loader);
+            int count = profile.descriptors().size();
             byte[] original;
-            try (var in = loader.getResourceAsStream(RealmsGuard.TARGET + ".class")) {
+            try (var in = loader.getResourceAsStream(profile.target() + ".class")) {
                 original = in.readAllBytes();
             }
             var called = new java.util.ArrayList<String>();
@@ -74,7 +94,7 @@ public final class AgentContractTest {
             }, 0);
             new ClassReader(RealmsGuard.applyVerified(loader, loaded.toByteArray())).accept(new ClassVisitor(Opcodes.ASM9) {
                 @Override public MethodVisitor visitMethod(int flags, String name, String desc, String sig, String[] exceptions) {
-                    if (!name.equals("execute")) return null;
+                    if (!name.equals(profile.method())) return null;
                     return new MethodVisitor(Opcodes.ASM9) {
                         @Override public void visitMethodInsn(int opcode, String owner, String method, String descriptor, boolean itf) {
                             called.add(owner + "." + method);
@@ -85,11 +105,34 @@ public final class AgentContractTest {
                     };
                 }
             }, 0);
-            var localError = java.util.List.of("com/mojang/realmsclient/client/RealmsError$AuthenticationError.<init>",
-                    "com/mojang/realmsclient/exception/RealmsServiceException.<init>");
-            if (throwsLocal[0] != 2 || !called.equals(java.util.stream.Stream.concat(
-                    localError.stream(), localError.stream()).toList())) {
+            var localError = profile == RealmsGuard.Shape.LEGACY ? java.util.List.of(profile.exception() + ".<init>")
+                    : java.util.List.of(profile.authenticationError() + ".<init>", profile.exception() + ".<init>");
+            if (throwsLocal[0] != count || !called.equals(
+                    java.util.stream.IntStream.range(0, count).boxed().flatMap(i -> localError.stream()).toList())) {
                 throw new AssertionError("Realms request path is reachable");
+            }
+            var introduced = new org.objectweb.asm.ClassWriter(0);
+            new ClassReader(original).accept(new ClassVisitor(Opcodes.ASM9, introduced) {
+                @Override public void visitEnd() {
+                    var method = super.visitMethod(Opcodes.ACC_STATIC, "unreviewedRequest", "()V", null, null);
+                    method.visitCode();
+                    method.visitInsn(Opcodes.ACONST_NULL);
+                    method.visitLdcInsn("example");
+                    method.visitLdcInsn("example");
+                    String cookie = profile == RealmsGuard.Shape.INTERMEDIARY ? "method_21042" : "cookie";
+                    method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, profile.request(), cookie,
+                            "(Ljava/lang/String;Ljava/lang/String;)V", false);
+                    method.visitInsn(Opcodes.RETURN);
+                    method.visitMaxs(3, 0);
+                    method.visitEnd();
+                    super.visitEnd();
+                }
+            }, 0);
+            try {
+                RealmsGuard.applyVerified(loader, introduced.toByteArray());
+                throw new AssertionError("An unreviewed Realms request path was accepted");
+            } catch (IllegalArgumentException expected) {
+                // The transformed class is refused before it can make the request.
             }
         }
     }
