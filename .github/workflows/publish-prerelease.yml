@@ -1,0 +1,79 @@
+name: Publish signed EOS agent prerelease
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing source tag for the candidate
+        required: true
+        type: string
+      build_run:
+        description: Successful candidate workflow run ID
+        required: true
+        type: string
+      signature:
+        description: Base64-encoded detached Minisign signature
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  attestations: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'liwwyy/oneforall-eos-agent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: publish-eos-${{ inputs.release_tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Verify signed candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          BUILD_RUN: ${{ inputs.build_run }}
+          DETACHED_SIGNATURE: ${{ inputs.signature }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          [[ "$BUILD_RUN" =~ ^[1-9][0-9]*$ ]]
+          [[ ${#DETACHED_SIGNATURE} -le 8192 ]]
+          sha=$(git ls-remote origin "refs/tags/$RELEASE_TAG^{}" | cut -f1)
+          if [[ -z "$sha" ]]; then
+            sha=$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1)
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" \
+            --json conclusion,headSha,headBranch,event,workflowName |
+            jq -e --arg sha "$sha" --arg tag "$RELEASE_TAG" \
+              '.conclusion == "success" and .headSha == $sha and .headBranch == $tag and
+               .event == "workflow_dispatch" and .workflowName == "Build EOS agent prerelease"' >/dev/null
+          target="$RUNNER_TEMP/candidate"
+          jar="$target/oneforall-eos-agent-${RELEASE_TAG#v}.jar"
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --name eos-agent-candidate --dir "$target"
+          printf '%s' "$DETACHED_SIGNATURE" | base64 --decode > "$target/agent-release.json.minisig"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+          python3 scripts/verify-release.py scripts/publisher.pub "$target/agent-release.json" "$jar"
+          gh attestation verify "$jar" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/prerelease.yml" \
+            --source-ref "refs/tags/$RELEASE_TAG" --source-digest "$sha" --deny-self-hosted-runners
+      - name: Publish verified bytes as prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          target="$RUNNER_TEMP/candidate"
+          gh release create "$RELEASE_TAG" \
+            "$target/oneforall-eos-agent-${RELEASE_TAG#v}.jar" "$target/agent-release.json" "$target/agent-release.json.minisig" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "OneForAll EOS Agent $RELEASE_TAG" --generate-notes

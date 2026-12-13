@@ -15,6 +15,7 @@ public final class AgentContractTest {
         Path instance = Files.createTempDirectory("oneforall-eos-test").toRealPath();
         try {
             testConfig(instance);
+            testApiSelection();
             SdkGuardTest.verify();
             if (args.length == 2 && (args[0].equals("--matrix") || args[0].equals("--realms-matrix"))) {
                 testMatrix(Path.of(args[1]), args[0].equals("--matrix"));
@@ -40,6 +41,23 @@ public final class AgentContractTest {
                 if (checkBridge) testReleasedBridge(folder.resolve("polyplus.jar"));
                 System.out.println("Verified " + (checkBridge ? "agent contract" : "Realms guard")
                         + " for " + folder.getFileName());
+            }
+        }
+    }
+
+    private static void testApiSelection() {
+        String official = "https://plus.example";
+        String custom = "https://custom.example:8443/plus";
+        if (!official.equals(StartupAgent.selectApi(official, official + "/", false))
+                || !custom.equals(StartupAgent.selectApi(official, custom + "/", true))) {
+            throw new AssertionError("Agent mode selected the wrong Plus API");
+        }
+        for (String invalid : new String[]{custom, "https://user@custom.example", "http://custom.example"}) {
+            try {
+                StartupAgent.selectApi(official, invalid, !invalid.equals(custom));
+                throw new AssertionError("Agent mode accepted an incompatible Plus API");
+            } catch (IllegalArgumentException expected) {
+                // Full mode pins the endpoint, and guard mode still requires a valid URL.
             }
         }
     }

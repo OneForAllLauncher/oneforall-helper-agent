@@ -15,7 +15,7 @@ A Java startup agent for using PolyPlus with the OneForAll backend and its Epic 
 
 The Realms session guard is verified separately from the EOS integration. When the EOS hook is incompatible, Minecraft can still start with the Realms guard enabled. The console reports the fallback. EOS hosting, relay and voice require a successful EOS connection. The agent targets the tested PolyPlus and EOS interfaces. A completely different SDK or renamed authorization interfaces need new compatibility testing.
 
-Append `=guard` to the agent argument for an explicit guard-only launch. Return to standard services by selecting the corresponding account and removing the two Java arguments.
+Append `=guard` to the agent argument for a guard-only launch. In guard mode you can set `polyplus.apiUrl` to a separate HTTPS Plus backend. Full EOS mode requires the backend configured in the agent. Return to standard services by selecting the corresponding account and removing the two Java arguments.
 
 The Fabric 1.21 series uses Java 21 and the audited intermediary Realms classes from Fabric Loader 0.20.1. Fabric 26.x and Ornithe 1.8.9 use Java 25. An unverified Realms implementation blocks a Drasl-authenticated launch.
 
@@ -57,4 +57,4 @@ gh attestation verify oneforall-eos-agent-0.3.0-beta.2.jar \
 
 Create a new beta tag from reviewed source, then dispatch `prerelease.yml` on that tag. The workflow builds an attested candidate after checking the published Fabric and Ornithe reference pairs. Configure the five distribution-scoped EOS build values listed above as GitHub Actions secrets. The workflow uses the default OneForAll API URL.
 
-Download the `eos-agent-candidate` artifact. Verify the attestation against the tag and commit before offline signing of the exact `agent-release.json`. Verify the detached signature and artifact digests, then attach that JAR, the manifest, and `agent-release.json.minisig` to the beta tag as a GitHub prerelease. Keep the signing key local.
+Download the `eos-agent-candidate` artifact. Verify the attestation against the tag and commit before offline signing of the exact `agent-release.json`. Keep the signing key local. Dispatch `publish-prerelease.yml` from `main` with the release tag, candidate workflow run ID, and the detached signature encoded as a single base64 line. The workflow verifies the signed manifest and GitHub provenance before publishing the original JAR, manifest, and signature as a prerelease.

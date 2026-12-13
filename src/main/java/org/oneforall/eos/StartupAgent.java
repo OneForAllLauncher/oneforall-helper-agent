@@ -23,17 +23,14 @@ public final class StartupAgent {
                 if (input == null) throw new IllegalStateException("Missing embedded configuration");
                 values.load(input);
             }
-            String api = AgentProfile.configuredApi(values);
-            boolean matchingApi = AgentProfile.apiUri(api).equals(
-                    AgentProfile.apiUri(System.getProperty("polyplus.apiUrl", api)));
-            if (!matchingApi) throw new IllegalArgumentException("Different Plus backend");
-            System.setProperty("polyplus.apiUrl", api);
-
             AgentProfile profile = null;
             boolean forcedGuard = "guard".equals(argument);
             if (argument != null && !argument.isEmpty() && !forcedGuard) {
                 throw new IllegalArgumentException("Unrecognized agent option");
             }
+            String configuredApi = AgentProfile.configuredApi(values);
+            String requestedApi = System.getProperty("polyplus.apiUrl", configuredApi);
+            System.setProperty("polyplus.apiUrl", selectApi(configuredApi, requestedApi, forcedGuard));
             if (!forcedGuard && values.containsKey("productId")) {
                 try {
                     profile = AgentProfile.load(values, Path.of("."), System.getProperty("oneforall.accountId"));
@@ -47,6 +44,14 @@ public final class StartupAgent {
             System.err.println("OneForAll could not establish the protected client session. Check the Plus endpoint and agent arguments.");
             System.exit(2);
         }
+    }
+
+    static String selectApi(String configuredApi, String requestedApi, boolean forcedGuard) {
+        var requested = AgentProfile.apiUri(requestedApi);
+        if (!forcedGuard && !AgentProfile.apiUri(configuredApi).equals(requested)) {
+            throw new IllegalArgumentException("Different Plus backend");
+        }
+        return requested.toASCIIString();
     }
 
     static final class ServicesTransformer implements ClassFileTransformer {
