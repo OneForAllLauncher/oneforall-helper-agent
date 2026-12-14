@@ -44,17 +44,17 @@ python3 scripts/verify-release.py publisher.pub agent-release.json /path/to/the/
 
 The verifier checks the signed manifest and compares the exact file name, size, SHA-256 and SHA-512. The launcher can pin the same verification key.
 
-For GitHub-built prereleases, also verify the JAR’s build provenance. Substitute the release tag and JAR filename:
+For GitHub-built releases, also verify the JAR’s build provenance. Substitute the release tag and JAR filename:
 
 ```sh
-gh attestation verify oneforall-eos-agent-0.3.0-beta.2.jar \
+gh attestation verify oneforall-eos-agent-0.3.0.jar \
   --repo liwwyy/oneforall-eos-agent \
   --signer-workflow liwwyy/oneforall-eos-agent/.github/workflows/prerelease.yml \
-  --source-ref refs/tags/v0.3.0-beta.2 --deny-self-hosted-runners
+  --source-ref refs/tags/v0.3.0 --deny-self-hosted-runners
 ```
 
 ## Maintainer release
 
-Create a new beta tag from reviewed source, then dispatch `prerelease.yml` on that tag. The workflow builds an attested candidate after checking the published Fabric and Ornithe reference pairs. Configure the five distribution-scoped EOS build values listed above as GitHub Actions secrets. The workflow uses the default OneForAll API URL.
+Create a new stable or beta tag from reviewed source, then dispatch `prerelease.yml` on that tag. The workflow builds an attested candidate after checking the published Fabric and Ornithe reference pairs. Configure the five distribution-scoped EOS build values listed above as GitHub Actions secrets. Stable tags use the production origin and the separate `ONEFORALL_PROD_PUBLIC_EOS_*` GitHub Actions secrets. Beta tags use the development origin and `ONEFORALL_PUBLIC_EOS_*` secrets. Stable release manifests bind the artifact to its Plus origin and EOS deployment.
 
-Download the `eos-agent-candidate` artifact. Verify the attestation against the tag and commit before offline signing of the exact `agent-release.json`. Keep the signing key local. Dispatch `publish-prerelease.yml` from `main` with the release tag, candidate workflow run ID, and the detached signature encoded as a single base64 line. The workflow verifies the signed manifest and GitHub provenance before publishing the original JAR, manifest, and signature as a prerelease.
+Download the `eos-agent-candidate` artifact. Verify the attestation against the tag and commit before offline signing of the exact `agent-release.json`. Keep the signing key local. Dispatch `publish-prerelease.yml` from `main` with the release tag, candidate workflow run ID, and the detached signature encoded as a single base64 line. The workflow verifies the signed manifest and GitHub provenance before publishing the original JAR, manifest, and signature as a stable release or prerelease according to its tag.

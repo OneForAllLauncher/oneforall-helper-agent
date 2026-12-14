@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from zipfile import ZipFile
 
 parser = argparse.ArgumentParser()
 parser.add_argument("jar", type=Path)
@@ -27,4 +28,12 @@ manifest = {
         for profile in profiles
     ],
 }
+if "-" not in manifest["version"]:
+    with ZipFile(args.jar) as jar:
+        text = jar.read("oneforall-eos-public-client.properties").decode("ascii")
+    origin = re.search(r"(?m)^apiUrl=(.*)$", text)
+    deployment = re.search(r"(?m)^deploymentId=([0-9a-fA-F]{32})$", text)
+    if origin is None or origin[1].replace(r"\:", ":") != "https://oneforall.tailbdaf19.ts.net" or deployment is None:
+        parser.error("stable releases require the OneForAll production origin and deployment")
+    manifest.update(schemaVersion=4, plusOrigin="https://oneforall.tailbdaf19.ts.net", eosDeploymentId=deployment[1])
 args.output.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))

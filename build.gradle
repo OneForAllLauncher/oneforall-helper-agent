@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'org.oneforall'
-version = '0.3.0-beta.3'
+version = '0.3.0'
 repositories { mavenCentral() }
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 tasks.named('compileJava') { options.release = 21 }
@@ -21,7 +21,7 @@ def generatePublicClient = tasks.register('generatePublicClient') {
     doLast {
         def values = new Properties()
         values.setProperty('apiUrl', providers.environmentVariable('ONEFORALL_PUBLIC_PLUS_URL')
-                .getOrElse('https://polycracked.taile52cd.ts.net'))
+                .getOrElse('https://oneforall.tailbdaf19.ts.net'))
         def names = [
             productId: 'ONEFORALL_PUBLIC_EOS_PRODUCT_ID',
             sandboxId: 'ONEFORALL_PUBLIC_EOS_SANDBOX_ID',

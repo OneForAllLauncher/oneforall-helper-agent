@@ -1,4 +1,4 @@
-name: Build EOS agent prerelease
+name: Build EOS agent release candidate
 
 on:
   workflow_dispatch:
@@ -26,7 +26,7 @@ jobs:
       - name: Verify release tag
         shell: bash
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
             exit 1
           fi
           grep -Fx "version = '${GITHUB_REF_NAME#v}'" build.gradle
@@ -36,11 +36,12 @@ jobs:
           ./gradlew --no-daemon agentTest -PcompatibilityInputs=build/release-check
       - name: Build exact release artifact
         env:
-          ONEFORALL_PUBLIC_EOS_PRODUCT_ID: ${{ secrets.ONEFORALL_PUBLIC_EOS_PRODUCT_ID }}
-          ONEFORALL_PUBLIC_EOS_SANDBOX_ID: ${{ secrets.ONEFORALL_PUBLIC_EOS_SANDBOX_ID }}
-          ONEFORALL_PUBLIC_EOS_DEPLOYMENT_ID: ${{ secrets.ONEFORALL_PUBLIC_EOS_DEPLOYMENT_ID }}
-          ONEFORALL_PUBLIC_EOS_CLIENT_ID: ${{ secrets.ONEFORALL_PUBLIC_EOS_CLIENT_ID }}
-          ONEFORALL_PUBLIC_EOS_CLIENT_SECRET: ${{ secrets.ONEFORALL_PUBLIC_EOS_CLIENT_SECRET }}
+          ONEFORALL_PUBLIC_PLUS_URL: ${{ contains(github.ref_name, '-') && 'https://polycracked.taile52cd.ts.net' || 'https://oneforall.tailbdaf19.ts.net' }}
+          ONEFORALL_PUBLIC_EOS_PRODUCT_ID: ${{ secrets[format('{0}EOS_PRODUCT_ID', contains(github.ref_name, '-') && 'ONEFORALL_PUBLIC_' || 'ONEFORALL_PROD_PUBLIC_')] }}
+          ONEFORALL_PUBLIC_EOS_SANDBOX_ID: ${{ secrets[format('{0}EOS_SANDBOX_ID', contains(github.ref_name, '-') && 'ONEFORALL_PUBLIC_' || 'ONEFORALL_PROD_PUBLIC_')] }}
+          ONEFORALL_PUBLIC_EOS_DEPLOYMENT_ID: ${{ secrets[format('{0}EOS_DEPLOYMENT_ID', contains(github.ref_name, '-') && 'ONEFORALL_PUBLIC_' || 'ONEFORALL_PROD_PUBLIC_')] }}
+          ONEFORALL_PUBLIC_EOS_CLIENT_ID: ${{ secrets[format('{0}EOS_CLIENT_ID', contains(github.ref_name, '-') && 'ONEFORALL_PUBLIC_' || 'ONEFORALL_PROD_PUBLIC_')] }}
+          ONEFORALL_PUBLIC_EOS_CLIENT_SECRET: ${{ secrets[format('{0}EOS_CLIENT_SECRET', contains(github.ref_name, '-') && 'ONEFORALL_PUBLIC_' || 'ONEFORALL_PROD_PUBLIC_')] }}
         run: |
           ./gradlew --no-daemon shadowJar -PreleaseClient
           mkdir -p build/candidate

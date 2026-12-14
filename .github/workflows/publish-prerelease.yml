@@ -1,4 +1,4 @@
-name: Publish signed EOS agent prerelease
+name: Publish signed EOS agent release
 
 on:
   workflow_dispatch:
@@ -42,7 +42,7 @@ jobs:
           DETACHED_SIGNATURE: ${{ inputs.signature }}
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
           [[ "$BUILD_RUN" =~ ^[1-9][0-9]*$ ]]
           [[ ${#DETACHED_SIGNATURE} -le 8192 ]]
           sha=$(git ls-remote origin "refs/tags/$RELEASE_TAG^{}" | cut -f1)
@@ -54,7 +54,7 @@ jobs:
             --json conclusion,headSha,headBranch,event,workflowName |
             jq -e --arg sha "$sha" --arg tag "$RELEASE_TAG" \
               '.conclusion == "success" and .headSha == $sha and .headBranch == $tag and
-               .event == "workflow_dispatch" and .workflowName == "Build EOS agent prerelease"' >/dev/null
+               .event == "workflow_dispatch" and .workflowName == "Build EOS agent release candidate"' >/dev/null
           target="$RUNNER_TEMP/candidate"
           jar="$target/oneforall-eos-agent-${RELEASE_TAG#v}.jar"
           gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --name eos-agent-candidate --dir "$target"
@@ -65,7 +65,7 @@ jobs:
           gh attestation verify "$jar" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/prerelease.yml" \
             --source-ref "refs/tags/$RELEASE_TAG" --source-digest "$sha" --deny-self-hosted-runners
-      - name: Publish verified bytes as prerelease
+      - name: Publish verified release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,7 +73,9 @@ jobs:
         run: |
           set -euo pipefail
           target="$RUNNER_TEMP/candidate"
+          release_flags=(--latest)
+          if [[ "$RELEASE_TAG" == *-beta.* ]]; then release_flags=(--prerelease); fi
           gh release create "$RELEASE_TAG" \
             "$target/oneforall-eos-agent-${RELEASE_TAG#v}.jar" "$target/agent-release.json" "$target/agent-release.json.minisig" \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --repo "$GITHUB_REPOSITORY" --verify-tag "${release_flags[@]}" \
             --title "OneForAll EOS Agent $RELEASE_TAG" --generate-notes
