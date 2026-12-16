@@ -39,7 +39,17 @@ public final class StartupAgent {
                 }
             }
             System.clearProperty(OidcGate.VERIFIED);
-            instrumentation.addTransformer(new ServicesTransformer(profile));
+            boolean appearance = !forcedGuard && configuredApi.equals("https://oneforall.tailbdaf19.ts.net")
+                && Boolean.parseBoolean(System.getProperty("oneforall.offlineAppearance", "true"));
+            Class<?> appearanceRuntime = null;
+            if (appearance) {
+                try {
+                    appearanceRuntime = AppearancePatch.installRuntime(instrumentation);
+                } catch (Exception | LinkageError unavailable) {
+                    System.err.println("OneForAll could not load the offline appearance helper. Minecraft will continue.");
+                }
+            }
+            instrumentation.addTransformer(new ServicesTransformer(profile, appearanceRuntime));
         } catch (Exception exception) {
             System.err.println("OneForAll could not establish the protected client session. Check the Plus endpoint and agent arguments.");
             System.exit(2);
@@ -56,10 +66,17 @@ public final class StartupAgent {
 
     static final class ServicesTransformer implements ClassFileTransformer {
         private final AgentProfile profile;
+        private final Class<?> appearanceRuntime;
+        private final AtomicBoolean appearanceWarning = new AtomicBoolean();
         private final AtomicBoolean warned = new AtomicBoolean();
 
         ServicesTransformer(AgentProfile profile) {
+            this(profile, null);
+        }
+
+        ServicesTransformer(AgentProfile profile, Class<?> appearanceRuntime) {
             this.profile = profile;
+            this.appearanceRuntime = appearanceRuntime;
         }
 
         @Override public byte[] transform(ClassLoader loader, String name, Class<?> redef,
@@ -73,6 +90,20 @@ public final class StartupAgent {
                             + name + ": " + incompatible.getMessage());
                     // A transformer exception alone leaves the original class active.
                     return new byte[]{0};
+                }
+            }
+            if (appearanceRuntime != null && loader != null && AppearancePatch.targets(name)
+                    && loader.getResource(AppearancePatch.PLAYER_INFO + ".class") != null) {
+                try {
+                    if (Class.forName(appearanceRuntime.getName(), false, loader) != appearanceRuntime) {
+                        throw new IllegalStateException("Agent helper resolved from a separate class loader");
+                    }
+                    return AppearancePatch.apply(name, bytes);
+                } catch (ClassNotFoundException | RuntimeException | LinkageError incompatible) {
+                    if (appearanceWarning.compareAndSet(false, true)) {
+                        System.err.println("OneForAll could not apply an offline appearance hook. Minecraft will continue.");
+                    }
+                    return null;
                 }
             }
             if (OidcGate.TARGET.equals(name)) {

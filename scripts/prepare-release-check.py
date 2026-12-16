@@ -11,7 +11,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 POLYPLUS = {
     "1.8.9": "49d9b9ef6bbaea994b20442e3fe497af9072a2f374324510e2f7330caa97d3811ccf87bb3f173530acde9c11fa39e13bd69b7845dbb74ab8f9f85fd56d352232",
-    "26.4": "0020e24d993848f642a2791918a922b5b1b6d5fd9cbd4e15dfb0c85345ee73fd4d203c9d8894b124c72fe3827fc1baf2a3051cbead74deacd373447724ef38b4",
+    "26.4": "8151ea866e27ec0add3c36d0b8189e828df9afa8d02dfaca1bfddfc3c6d89efb665c344b0657ce42216bb42da9c2d3a36b9f873f192c9e5e17fb91efb764c75d",
 }
 ORNITHE_LIBRARIES = {
     "net.fabricmc:fabric-loader:0.20.1": "d0c5a082e07410aaff9de7ab196aa6b4236002870f9ba3ad5c1260fcce5110ad",

@@ -19,6 +19,10 @@ Append `=guard` to the agent argument for a guard-only launch. In guard mode you
 
 The Fabric 1.21 series uses Java 21 and the audited intermediary Realms classes from Fabric Loader 0.20.1. Fabric 26.x and Ornithe 1.8.9 use Java 25. An unverified Realms implementation blocks a Drasl-authenticated launch.
 
+## Offline multiplayer appearance
+
+Full-mode OneForAll launches can resolve standard offline UUIDs on compatible Fabric builds. The agent looks up the public Drasl profile for an observed offline player, verifies the texture signature, and uses the account UUID for PolyPlus appearance. Minecraft keeps the server-supplied UUID. An offline server can assign any username, so the mapping is for appearance only. Add `-Doneforall.offlineAppearance=false` to turn it off.
+
 ## Building
 
 Use JDK 25 and the Gradle wrapper. `./gradlew build -PguardOnly` builds a credential-free artifact and runs the synthetic contract tests. The published agent supports both modes. Use `-Ppolyplus=/path/to/polyplus.jar -PminecraftClient=/path/to/client.jar` to check one pair of released files. To check a matrix, run `./gradlew agentTest -PcompatibilityInputs=/path/to/matrix` with one directory per Minecraft version. Supply `polyplus.jar` and the applicable `runtime.jar` (Fabric 1.21 intermediary), `realms.jar` (Ornithe), or `client.jar` (26.x).

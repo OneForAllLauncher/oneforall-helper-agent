@@ -34,6 +34,9 @@ jobs:
         run: |
           python3 scripts/prepare-release-check.py
           ./gradlew --no-daemon agentTest -PcompatibilityInputs=build/release-check
+          ./gradlew --no-daemon agentTest \
+            -PappearancePolyPlus=build/release-check/26.4/polyplus.jar \
+            -PminecraftClient=build/release-check/26.4/client.jar
       - name: Build exact release artifact
         env:
           ONEFORALL_PUBLIC_PLUS_URL: ${{ contains(github.ref_name, '-') && 'https://polycracked.taile52cd.ts.net' || 'https://oneforall.tailbdaf19.ts.net' }}

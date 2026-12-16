@@ -4,13 +4,17 @@ plugins {
 }
 
 group = 'org.oneforall'
-version = '0.3.0'
+version = '0.3.1'
 repositories { mavenCentral() }
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 tasks.named('compileJava') { options.release = 21 }
 
+configurations { appearanceRuntimeLibraries }
 dependencies {
     implementation 'org.ow2.asm:asm:9.10.1'
+    appearanceRuntimeLibraries 'com.google.code.gson:gson:2.14.0'
+    compileOnly 'com.google.code.gson:gson:2.14.0'
+    testImplementation 'com.google.code.gson:gson:2.14.0'
 }
 
 def guardOnly = providers.gradleProperty('guardOnly').isPresent()
@@ -74,10 +78,22 @@ tasks.named('processResources') {
     dependsOn generateGuardProfiles
     from guardProfiles
 }
+def appearanceRuntime = tasks.register('appearanceRuntime', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
+    archiveFileName = 'oneforall-appearance-runtime.jar'
+    destinationDirectory = layout.buildDirectory.dir('appearance-runtime')
+    configurations = [project.configurations.appearanceRuntimeLibraries]
+    from(sourceSets.main.output.classesDirs) {
+        include 'org/oneforall/eos/OfflineAppearance*.class'
+    }
+    relocate 'com.google.gson', 'org.oneforall.eos.internal.gson'
+    exclude 'module-info.class', 'META-INF/versions/**/module-info.class'
+}
 tasks.named('shadowJar') {
     archiveClassifier = guardOnly ? 'guard' : ''
     dependsOn generatePublicClient
     from clientResource
+    from appearanceRuntime.flatMap { it.archiveFile }
+    exclude 'org/oneforall/eos/OfflineAppearance*.class'
     relocate 'org.objectweb.asm', 'org.oneforall.eos.internal.asm'
     exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'module-info.class', 'META-INF/versions/**/module-info.class'
     manifest { attributes 'Premain-Class': 'org.oneforall.eos.StartupAgent' }
@@ -88,7 +104,10 @@ tasks.register('agentTest', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'org.oneforall.eos.AgentContractTest'
-    if (providers.gradleProperty('realmsInputs').present) {
+    if (providers.gradleProperty('appearancePolyPlus').present) {
+        args '--appearance', providers.gradleProperty('appearancePolyPlus').get(),
+            providers.gradleProperty('minecraftClient').get()
+    } else if (providers.gradleProperty('realmsInputs').present) {
         args '--realms-matrix', providers.gradleProperty('realmsInputs').get()
     } else if (providers.gradleProperty('compatibilityInputs').present) {
         args '--matrix', providers.gradleProperty('compatibilityInputs').get()

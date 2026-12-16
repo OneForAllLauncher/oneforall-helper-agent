@@ -17,6 +17,12 @@ public final class AgentContractTest {
             testConfig(instance);
             testApiSelection();
             SdkGuardTest.verify();
+            OfflineAppearanceTest.verify();
+            if (args.length == 3 && args[0].equals("--appearance")) {
+                OfflineAppearanceTest.verifyHooks(Path.of(args[1]), Path.of(args[2]));
+                System.out.println("Verified offline appearance hooks against the supplied PolyPlus and Minecraft JARs.");
+                return;
+            }
             if (args.length == 2 && (args[0].equals("--matrix") || args[0].equals("--realms-matrix"))) {
                 testMatrix(Path.of(args[1]), args[0].equals("--matrix"));
             } else {
