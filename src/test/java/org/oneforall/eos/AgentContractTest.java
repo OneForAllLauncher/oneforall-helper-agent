@@ -44,7 +44,7 @@ public final class AgentContractTest {
                 Path runtime = folder.resolve("runtime.jar");
                 Path realms = folder.resolve("realms.jar");
                 testRealms(Files.isRegularFile(runtime) ? runtime : Files.isRegularFile(realms) ? realms : folder.resolve("client.jar"));
-                if (checkBridge) testReleasedBridge(folder.resolve("polyplus.jar"));
+                if (checkBridge && Files.isRegularFile(folder.resolve("polyplus.jar"))) testReleasedBridge(folder.resolve("polyplus.jar"));
                 System.out.println("Verified " + (checkBridge ? "agent contract" : "Realms guard")
                         + " for " + folder.getFileName());
             }
@@ -116,6 +116,11 @@ public final class AgentContractTest {
                     super.visitSource("FabricTransformed.java", debug);
                 }
             }, 0);
+            if (profile == RealmsGuard.Shape.MODERN || profile == RealmsGuard.Shape.UPLOAD) {
+                if (RealmsGuard.verifyBytes(profile.target(), loaded.toByteArray()) != profile) {
+                    throw new AssertionError("Equivalent modern Realms class rejected without exact fingerprint");
+                }
+            }
             new ClassReader(RealmsGuard.applyVerified(loader, loaded.toByteArray())).accept(new ClassVisitor(Opcodes.ASM9) {
                 @Override public MethodVisitor visitMethod(int flags, String name, String desc, String sig, String[] exceptions) {
                     if (!name.equals(profile.method())) return null;

@@ -23,6 +23,7 @@ manifest = {
     "sha512": hashlib.sha512(artifact).hexdigest(),
     "file": args.jar.name,
     "realmsGuard": True,
+    "dynamicRealmsGuard": True,
     "compatibility": [
         {key: profile[key] for key in ("minecraft", "loader", "minimumJava")}
         for profile in profiles

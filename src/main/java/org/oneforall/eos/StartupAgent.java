@@ -92,6 +92,14 @@ public final class StartupAgent {
                     return new byte[]{0};
                 }
             }
+            if (name != null && name.startsWith("com/mojang/realmsclient/")) {
+                try {
+                    return RealmsGuard.stripNamedCredentials(bytes);
+                } catch (RuntimeException | LinkageError incompatible) {
+                    System.err.println("OneForAll could not isolate Realms credentials.");
+                    return new byte[]{0};
+                }
+            }
             if (appearanceRuntime != null && loader != null && AppearancePatch.targets(name)
                     && loader.getResource(AppearancePatch.PLAYER_INFO + ".class") != null) {
                 try {

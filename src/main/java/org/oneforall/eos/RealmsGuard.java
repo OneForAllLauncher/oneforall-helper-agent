@@ -83,20 +83,67 @@ final class RealmsGuard {
     static Shape verifyGame(ClassLoader loader) throws Exception {
         for (String target : new String[]{TARGET, INTERMEDIARY_TARGET}) {
             try (var in = loader.getResourceAsStream(target + ".class")) {
-                if (in != null) return verifyBytes(target, in.readNBytes(1 << 20));
+                if (in != null) {
+                    Shape profile = verifyBytes(target, in.readNBytes(1 << 20));
+                    if (profile == Shape.MODERN || profile == Shape.UPLOAD) {
+                        requireConstructor(loader, profile.authenticationError(), "(Ljava/lang/String;)V");
+                        requireConstructor(loader, profile.exception(), "(L" + profile.error() + ";)V");
+                    }
+                    return profile;
+                }
             }
         }
         throw new IOException("Minecraft's Realms class resource was not found");
     }
 
-    private static Shape verifyBytes(String target, byte[] bytes) throws Exception {
+    private static void requireConstructor(ClassLoader loader, String name, String descriptor) throws IOException {
+        try (var input = loader.getResourceAsStream(name + ".class")) {
+            if (input == null) throw new IOException("Missing Realms error class");
+            boolean[] found = {false};
+            new ClassReader(input.readNBytes(1 << 20)).accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override public MethodVisitor visitMethod(int access, String method, String desc,
+                                                           String sig, String[] exceptions) {
+                    if ("<init>".equals(method) && desc.equals(descriptor) && (access & Opcodes.ACC_PUBLIC) != 0) found[0] = true;
+                    return null;
+                }
+            }, ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG);
+            if (!found[0]) throw new IOException("Unexpected Realms error constructor");
+        }
+    }
+
+    static Shape verifyBytes(String target, byte[] bytes) throws Exception {
         String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
         String shape = PROFILES.getProperty(digest);
         if (shape != null) {
             Shape profile = Shape.valueOf(shape);
             if (profile.target().equals(target)) return profile;
         }
-        throw new IOException("Unrecognized Minecraft Realms class " + target + " (SHA-256 " + digest + ")");
+        // Modern Minecraft uses stable, unobfuscated names. Require the actual
+        // request boundary and audit the loaded bytes again before transforming.
+        if (TARGET.equals(target)) {
+            var methods = new java.util.HashSet<String>();
+            var reader = new ClassReader(bytes);
+            if (!TARGET.equals(reader.getClassName())) throw new IOException("Unexpected Realms class");
+            reader.accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override public MethodVisitor visitMethod(int access, String name, String desc,
+                                                           String sig, String[] exceptions) {
+                    if ("execute".equals(name)) {
+                        if ((access & Opcodes.ACC_PRIVATE) == 0 || (access & (Opcodes.ACC_STATIC | Opcodes.ACC_NATIVE | Opcodes.ACC_ABSTRACT)) != 0)
+                            throw new IllegalArgumentException("Unexpected Realms request method");
+                        methods.add(desc);
+                    }
+                    return null;
+                }
+            }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            for (Shape candidate : new Shape[]{Shape.MODERN, Shape.UPLOAD}) {
+                if (candidate.descriptors().equals(methods)) {
+                    audit(bytes, candidate);
+                    apply(bytes, candidate);
+                    return candidate;
+                }
+            }
+        }
+        throw new IOException("Unrecognized Minecraft Realms request boundary " + target);
     }
 
     static byte[] applyVerified(ClassLoader loader, byte[] loaded) throws Exception {
@@ -106,22 +153,63 @@ final class RealmsGuard {
         if (!profile.target().equals(new ClassReader(loaded).getClassName())) {
             throw new IOException("Unexpected Minecraft Realms class");
         }
+        audit(loaded, profile);
+        byte[] guarded = apply(loaded, profile);
+        return profile.target().equals(TARGET) ? stripNamedCredentials(guarded) : guarded;
+    }
+
+    private static void audit(byte[] loaded, Shape profile) {
         ClassReader reader = new ClassReader(loaded);
+        var covered = new java.util.HashSet<String>();
         reader.accept(new ClassVisitor(Opcodes.ASM9) {
             @Override public MethodVisitor visitMethod(int access, String name, String descriptor,
                                                        String signature, String[] exceptions) {
-                if (profile.method().equals(name) && profile.descriptors().contains(descriptor)) return null;
+                boolean guarded = profile.method().equals(name) && profile.descriptors().contains(descriptor);
                 return new MethodVisitor(Opcodes.ASM9) {
                     @Override public void visitMethodInsn(int opcode, String owner, String method,
                                                           String type, boolean isInterface) {
                         if (owner.equals(profile.request()) && profile.requestOperations().contains(method)) {
-                            throw new IllegalArgumentException("Realms has an unguarded request path");
+                            if (!guarded) throw new IllegalArgumentException("Realms has an unguarded request path");
+                            covered.add(method);
+                        }
+                        if (guarded) return;
+                        if (profile != Shape.LEGACY && profile != Shape.INTERMEDIARY
+                            && (owner.equals("java/net/HttpURLConnection") || owner.equals("java/net/URLConnection"))
+                            && !Set.of("setRequestProperty", "addRequestProperty", "setInstanceFollowRedirects").contains(method)) {
+                            throw new IllegalArgumentException("Realms has a direct HTTP request path");
                         }
                     }
                 };
             }
         }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-        return apply(loaded, profile);
+        if (profile != Shape.LEGACY && profile != Shape.INTERMEDIARY
+            && !covered.containsAll(profile.requestOperations())) {
+            throw new IllegalArgumentException("Realms request boundary is incomplete");
+        }
+    }
+
+    // Named Realms code never receives this account's real access token even
+    // if a later Minecraft release adds another uploader or HTTP transport.
+    static byte[] stripNamedCredentials(byte[] bytes) {
+        var reader = new ClassReader(bytes);
+        var writer = new ClassWriter(reader, 0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+            @Override public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] exceptions) {
+                var out = super.visitMethod(access, name, desc, sig, exceptions);
+                return new MethodVisitor(Opcodes.ASM9, out) {
+                    @Override public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean isInterface) {
+                        if (opcode == Opcodes.INVOKEVIRTUAL && owner.equals("net/minecraft/client/User")
+                            && Set.of("getAccessToken", "getSessionId").contains(name) && desc.equals("()Ljava/lang/String;")) {
+                            super.visitInsn(Opcodes.POP);
+                            super.visitLdcInsn("");
+                        } else {
+                            super.visitMethodInsn(opcode, owner, name, desc, isInterface);
+                        }
+                    }
+                };
+            }
+        }, 0);
+        return writer.toByteArray();
     }
 
     private static byte[] apply(byte[] original, Shape profile) {

@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'org.oneforall'
-version = '0.3.1'
+version = '0.4.0'
 repositories { mavenCentral() }
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 tasks.named('compileJava') { options.release = 21 }
@@ -33,7 +33,25 @@ def generatePublicClient = tasks.register('generatePublicClient') {
             clientId: 'ONEFORALL_PUBLIC_EOS_CLIENT_ID',
             clientSecret: 'ONEFORALL_PUBLIC_EOS_CLIENT_SECRET',
         ]
-        if (!guardOnly && names.values().any { providers.environmentVariable(it).isPresent() }) {
+        if (!guardOnly && providers.gradleProperty('publicClientProperties').isPresent()) {
+            // A test build may reuse only the already-distributed public game
+            // configuration from a verified agent artifact. No trusted-server keys.
+            def published = new Properties()
+            file(providers.gradleProperty('publicClientProperties').get()).withInputStream { published.load(it) }
+            def expectedKeys = (names.keySet() + ['apiUrl']) as Set
+            if (published.stringPropertyNames() != expectedKeys ||
+                published.getProperty('apiUrl') != 'https://oneforall.tailbdaf19.ts.net') {
+                throw new GradleException('Unexpected public client configuration')
+            }
+            names.keySet().each { key ->
+                def value = published.getProperty(key)
+                if (value == null || value.isBlank() || value.chars().anyMatch { Character.isISOControl(it) } ||
+                    (key in ['productId', 'sandboxId', 'deploymentId'] && !(value ==~ /[a-fA-F0-9]{32}/))) {
+                    throw new GradleException('Invalid public client configuration')
+                }
+                values.setProperty(key, value)
+            }
+        } else if (!guardOnly && names.values().any { providers.environmentVariable(it).isPresent() }) {
             names.each { key, variable ->
                 def value = providers.environmentVariable(variable).getOrElse('')
                 if (value.isBlank() || value.chars().anyMatch { Character.isISOControl(it) }) {

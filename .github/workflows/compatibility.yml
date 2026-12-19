@@ -18,3 +18,5 @@ jobs:
       - run: ./gradlew --no-daemon build
       - run: python3 scripts/check-upstream.py
       - run: ./gradlew --no-daemon agentTest -Ppolyplus=build/upstream/polyplus.jar -PminecraftClient=build/upstream/minecraft-client.jar
+      - run: python3 scripts/prepare-release-check.py
+      - run: ./gradlew --no-daemon agentTest -PrealmsInputs=build/release-check

@@ -98,6 +98,14 @@ def main():
             require_class(folder / "runtime.jar", profile["realmsClass"], profile["realmsRuntimeSha256"])
         require_class(original, profile["realmsClass"], profile["realmsSha256"])
 
+    # Test the latest official client without adding a version-specific fingerprint.
+    latest = read_json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")["latest"]["release"]
+    folder = ROOT / "build/release-check" / latest
+    folder.mkdir(parents=True, exist_ok=True)
+    metadata = read_json(versions[latest])
+    client = metadata["downloads"]["client"]
+    download(client["url"], folder / "client.jar", "sha1", client["sha1"])
+
 
 if __name__ == "__main__":
     main()
