@@ -101,7 +101,8 @@ public final class StartupAgent {
                 }
             }
             if (appearanceRuntime != null && loader != null && AppearancePatch.targets(name)
-                    && loader.getResource(AppearancePatch.PLAYER_INFO + ".class") != null) {
+                    && (loader.getResource(AppearancePatch.PLAYER_INFO + ".class") != null
+                        || loader.getResource(AppearancePatch.LEGACY_INFO + ".class") != null)) {
                 try {
                     if (Class.forName(appearanceRuntime.getName(), false, loader) != appearanceRuntime) {
                         throw new IllegalStateException("Agent helper resolved from a separate class loader");

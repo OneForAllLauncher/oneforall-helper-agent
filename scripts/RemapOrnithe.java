@@ -26,6 +26,8 @@ class RemapOrnithe {
         jars.put("realms", folder.resolve("realms.jar"));
         var remapped = GameProviderHelper.deobfuscate(
                 jars, "official", "minecraft", "1.8.9", folder, launcher);
+        Files.copy(remapped.get("client"), folder.resolve("ornithe-client.jar"),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         Files.move(remapped.get("realms"), folder.resolve("runtime.jar"),
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }

@@ -42,6 +42,7 @@ public final class OfflineAppearance {
 
     private static final class Entry {
         volatile Resolved resolved;
+        volatile boolean completed;
     }
 
     record Resolved(UUID account, String name, String textures, String signature) {}
@@ -60,6 +61,8 @@ public final class OfflineAppearance {
                     // Keep vanilla appearance on a missing, invalid or unreachable profile.
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
+                } finally {
+                    entry.completed = true;
                 }
             });
         } catch (RejectedExecutionException busy) {
@@ -184,6 +187,60 @@ public final class OfflineAppearance {
             }
         } finally {
             connection.disconnect();
+        }
+    }
+
+    public static void observeLegacy(Object profile) {
+        try {
+            var type = profile.getClass();
+            UUID id = (UUID) type.getMethod("getId").invoke(profile);
+            String name = (String) type.getMethod("getName").invoke(profile);
+            if (id != null && name != null) observe(id, name);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            // Leave vanilla appearance active when the profile API differs.
+        }
+    }
+
+    public static void forgetLegacy(Object id) {
+        if (id instanceof UUID uuid) forget(List.of(uuid));
+    }
+
+    private static Entry legacyEntry(Object profile) throws ReflectiveOperationException {
+        var type = profile.getClass();
+        UUID id = (UUID) type.getMethod("getId").invoke(profile);
+        Entry entry = id == null ? null : PLAYERS.get(id);
+        if (entry == null) return null;
+        Object properties = type.getMethod("getProperties").invoke(profile);
+        return Boolean.TRUE.equals(properties.getClass().getMethod("containsKey", Object.class)
+            .invoke(properties, "textures")) ? null : entry;
+    }
+
+    public static boolean legacyPending(Object profile) {
+        try {
+            Entry entry = legacyEntry(profile);
+            return entry != null && !entry.completed;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
+    public static Object legacySkinProfile(Object profile) {
+        try {
+            Entry entry = legacyEntry(profile);
+            Resolved resolved = entry == null ? null : entry.resolved;
+            if (resolved == null) return profile;
+            var type = profile.getClass();
+            Object copy = type.getConstructor(UUID.class, String.class)
+                .newInstance(resolved.account(), resolved.name());
+            Object properties = type.getMethod("getProperties").invoke(copy);
+            Class<?> property = type.getClassLoader().loadClass("com.mojang.authlib.properties.Property");
+            Object texture = property.getConstructor(String.class, String.class, String.class)
+                .newInstance("textures", resolved.textures(), resolved.signature());
+            properties.getClass().getMethod("put", Object.class, Object.class)
+                .invoke(properties, "textures", texture);
+            return copy;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return profile;
         }
     }
 

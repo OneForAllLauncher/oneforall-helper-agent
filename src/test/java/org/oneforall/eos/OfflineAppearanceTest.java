@@ -50,8 +50,13 @@ final class OfflineAppearanceTest {
         try (JarFile plus = new JarFile(polyplus.toFile()); JarFile game = new JarFile(minecraft.toFile())) {
             checkHook(plus, AppearancePatch.CATALOG);
             checkHook(plus, AppearancePatch.SYNC);
-            checkHook(game, AppearancePatch.PLAYER_INFO);
-            checkHook(game, AppearancePatch.CONNECTION);
+            if (game.getJarEntry(AppearancePatch.LEGACY_INFO + ".class") != null) {
+                checkHook(game, AppearancePatch.LEGACY_INFO);
+                checkHook(game, AppearancePatch.LEGACY_CONNECTION);
+            } else {
+                checkHook(game, AppearancePatch.PLAYER_INFO);
+                checkHook(game, AppearancePatch.CONNECTION);
+            }
         }
     }
 

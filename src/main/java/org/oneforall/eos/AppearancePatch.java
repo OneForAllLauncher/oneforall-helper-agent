@@ -11,6 +11,9 @@ final class AppearancePatch {
     static final String SYNC = "org/polyfrost/polyplus/client/cosmetics/CosmeticSync";
     static final String PLAYER_INFO = "net/minecraft/client/multiplayer/PlayerInfo";
     static final String CONNECTION = "net/minecraft/client/multiplayer/ClientPacketListener";
+    static final String LEGACY_INFO = "net/minecraft/unmapped/C_97147141";
+    static final String LEGACY_CONNECTION = "net/minecraft/unmapped/C_88014908";
+    private static final String LEGACY_PACKET = "net/minecraft/unmapped/C_70759607";
     private static final String REMOVE_PACKET = "net/minecraft/network/protocol/game/ClientboundPlayerInfoRemovePacket";
     private static final String HELPER = "org/oneforall/eos/OfflineAppearance";
     private static final String PROFILE = "Lcom/mojang/authlib/GameProfile;";
@@ -39,7 +42,8 @@ final class AppearancePatch {
     }
 
     static boolean targets(String name) {
-        return CATALOG.equals(name) || SYNC.equals(name) || PLAYER_INFO.equals(name) || CONNECTION.equals(name);
+        return CATALOG.equals(name) || SYNC.equals(name) || PLAYER_INFO.equals(name) || CONNECTION.equals(name)
+            || LEGACY_INFO.equals(name) || LEGACY_CONNECTION.equals(name);
     }
 
     static byte[] apply(String target, byte[] bytes) {
@@ -47,7 +51,8 @@ final class AppearancePatch {
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
         int expected = switch (target) {
             case CATALOG -> 1;
-            case PLAYER_INFO, CONNECTION -> 2;
+            case PLAYER_INFO, CONNECTION, LEGACY_CONNECTION -> 2;
+            case LEGACY_INFO -> 4;
             case SYNC -> 3;
             default -> throw new IllegalArgumentException("Unexpected offline appearance class");
         };
@@ -88,6 +93,63 @@ final class AppearancePatch {
                                 if (owner.equals(SYNC) && method.equals("isRealPlayer") && type.equals("(" + UUID + ")Z")) {
                                     matched[0]++;
                                     call(mv, "accountId", "(" + UUID + ")" + UUID);
+                                }
+                                super.visitMethodInsn(opcode, owner, method, type, isInterface);
+                            }
+                        };
+                    }
+                }
+                if (target.equals(LEGACY_INFO)) {
+                    if (name.equals("<init>") && (descriptor.equals("(" + PROFILE + ")V")
+                            || descriptor.equals("(L" + LEGACY_PACKET + "$C_05019996;)V"))) {
+                        matched[0]++;
+                        return beforeReturn(output, Opcodes.RETURN, mv -> {
+                            mv.visitVarInsn(Opcodes.ALOAD, 0);
+                            mv.visitFieldInsn(Opcodes.GETFIELD, LEGACY_INFO, "f_11218464", PROFILE);
+                            call(mv, "observeLegacy", "(Ljava/lang/Object;)V");
+                        });
+                    }
+                    if (name.equals("m_43711914") && descriptor.equals("()V")) {
+                        matched[0]++;
+                        return new MethodVisitor(Opcodes.ASM9, output) {
+                            @Override public void visitCode() {
+                                super.visitCode();
+                                Label ready = new Label();
+                                mv.visitVarInsn(Opcodes.ALOAD, 0);
+                                mv.visitFieldInsn(Opcodes.GETFIELD, LEGACY_INFO, "f_11218464", PROFILE);
+                                call(mv, "legacyPending", "(Ljava/lang/Object;)Z");
+                                mv.visitJumpInsn(Opcodes.IFEQ, ready);
+                                mv.visitInsn(Opcodes.RETURN);
+                                mv.visitLabel(ready);
+                                mv.visitFrame(Opcodes.F_SAME, 0, null, 0, null);
+                            }
+
+                            @Override public void visitFieldInsn(int opcode, String owner, String field, String type) {
+                                super.visitFieldInsn(opcode, owner, field, type);
+                                if (opcode == Opcodes.GETFIELD && owner.equals(LEGACY_INFO)
+                                        && field.equals("f_11218464") && type.equals(PROFILE)) {
+                                    matched[0]++;
+                                    call(mv, "legacySkinProfile", "(Ljava/lang/Object;)Ljava/lang/Object;");
+                                    mv.visitTypeInsn(Opcodes.CHECKCAST, "com/mojang/authlib/GameProfile");
+                                }
+                            }
+                        };
+                    }
+                }
+                if (target.equals(LEGACY_CONNECTION)) {
+                    if (name.equals("m_13942618") && descriptor.equals("(Lnet/minecraft/unmapped/C_95231345;)V")) {
+                        matched[0]++;
+                        return atStart(output, mv -> call(mv, "clear", "()V"));
+                    }
+                    if (name.equals("m_67550445") && descriptor.equals("(L" + LEGACY_PACKET + ";)V")) {
+                        return new MethodVisitor(Opcodes.ASM9, output) {
+                            @Override public void visitMethodInsn(int opcode, String owner, String method,
+                                                                  String type, boolean isInterface) {
+                                if (owner.equals("java/util/Map") && method.equals("remove")
+                                        && type.equals("(Ljava/lang/Object;)Ljava/lang/Object;")) {
+                                    matched[0]++;
+                                    mv.visitInsn(Opcodes.DUP);
+                                    call(mv, "forgetLegacy", "(Ljava/lang/Object;)V");
                                 }
                                 super.visitMethodInsn(opcode, owner, method, type, isInterface);
                             }
